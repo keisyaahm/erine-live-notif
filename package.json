@@ -8,6 +8,6 @@
     "test-notif": "node check-live.mjs --test"
   },
   "dependencies": {
-    "nodemailer": "^6.10.0"
+    "nodemailer": "^11.4.1"
   }
 }
