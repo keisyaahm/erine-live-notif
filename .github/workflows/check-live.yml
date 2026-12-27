@@ -1,0 +1,48 @@
+name: Cek Live Erine JKT48 (IDN & Showroom)
+
+on:
+  schedule:
+    # Cek otomatis setiap 5 menit (24 jam online)
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      send_test:
+        description: "Kirim pesan test ke Discord?"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: erine-live-check
+  cancel-in-progress: false
+
+jobs:
+  check-live:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Cek status live IDN & Showroom
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          SEND_TEST: ${{ inputs.send_test || 'false' }}
+        run: node check-live.mjs
+
+      - name: Simpan state anti-spam (hanya jika ada live baru)
+        run: |
+          if [ -n "$(git status --porcelain state.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add state.json
+            git commit -m "chore: update last live state [skip ci]"
+            git push
+          fi
