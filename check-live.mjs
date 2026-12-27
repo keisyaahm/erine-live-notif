@@ -1,10 +1,30 @@
 import fs from "node:fs/promises";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import nodemailer from "nodemailer";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const STATE_PATH = path.join(__dirname, "state.json");
+
+// Load local .env if present (gitignored; never overrides GitHub Actions Secrets)
+const LOCAL_ENV_PATH = path.join(__dirname, ".env");
+if (existsSync(LOCAL_ENV_PATH)) {
+  for (const rawLine of readFileSync(LOCAL_ENV_PATH, "utf8").split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const eqIdx = line.indexOf("=");
+    if (eqIdx === -1) continue;
+    const key = line.slice(0, eqIdx).trim();
+    let val = line.slice(eqIdx + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    if (key && !process.env[key]) {
+      process.env[key] = val;
+    }
+  }
+}
 
 const CONFIG = {
   memberName: "Erine JKT48",
