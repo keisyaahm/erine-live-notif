@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       send_test:
-        description: "Kirim pesan test ke Discord?"
+        description: "Kirim pesan test ke Gmail/Discord?"
         required: false
         default: false
         type: boolean
@@ -30,9 +30,16 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
 
       - name: Cek status live IDN & Showroom
         env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          GMAIL_TO: ${{ secrets.GMAIL_TO }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           SEND_TEST: ${{ inputs.send_test || 'false' }}
         run: node check-live.mjs

@@ -1,0 +1,13 @@
+{
+  "name": "erine-live-notifier",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node check-live.mjs",
+    "test-notif": "node check-live.mjs --test"
+  },
+  "dependencies": {
+    "nodemailer": "^6.10.0"
+  }
+}

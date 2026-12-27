@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import nodemailer from "nodemailer";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const STATE_PATH = path.join(__dirname, "state.json");
@@ -16,7 +17,10 @@ const CONFIG = {
     "https://static.showroom-live.com/image/room/cover/1dcb1281d3280600c17e1881a5a97e17051f795b65b26b0ae42841acc779facd_s.jpeg",
 };
 
-const WEBHOOK_URL = process.env.DISCORD_WEBHOOK_URL?.trim();
+const WEBHOOK_URL = process.env.DISCORD_WEBHOOK_URL?.trim() || "";
+const GMAIL_USER = process.env.GMAIL_USER?.trim() || "";
+const GMAIL_APP_PASSWORD = (process.env.GMAIL_APP_PASSWORD || "").replace(/\s+/g, "");
+const GMAIL_TO = process.env.GMAIL_TO?.trim() || GMAIL_USER;
 const IS_TEST = process.argv.includes("--test") || process.env.SEND_TEST === "true";
 
 async function fetchJson(url, options = {}) {
@@ -176,12 +180,10 @@ async function checkIdnLive(fallbackList) {
 }
 
 async function sendDiscordWebhook({ platform, color, title, url, image, startedAt, isTest = false }) {
-  if (!WEBHOOK_URL) {
-    throw new Error("DISCORD_WEBHOOK_URL is not set.");
-  }
+  if (!WEBHOOK_URL) return false;
 
   const content = isTest
-    ? `@everyone ✅ **TEST NOTIF ERINE JKT48 BERHASIL!**\nBot pemantau **IDN Live & SHOWROOM** Erine JKT48 sudah terhubung ke channel ini!`
+    ? `@everyone ✅ **TEST NOTIF ERINE JKT48 BERHASIL!**\nBot pemantau **IDN Live & SHOWROOM** Erine JKT48 sudah terhubung!`
     : `@everyone 🚨 **WAKEUP!! ERINE JKT48 LAGI LIVE DI ${platform}!!** 🚨\nLangsung tonton sekarang: ${url}`;
 
   const payload = {
@@ -193,14 +195,12 @@ async function sendDiscordWebhook({ platform, color, title, url, image, startedA
         title: isTest ? "Notifikasi Erine JKT48 Aktif (IDN Live + SHOWROOM)" : title,
         url,
         description: isTest
-          ? `Kalau pesan ini bunyi di HP kamu, artinya notif sudah siap 100%!\n\n• **SHOWROOM:** [JKT48_Erine](${CONFIG.showroomProfileUrl})\n• **IDN Live:** [jkt48_erine](${CONFIG.idnProfileUrl})`
-          : `**${CONFIG.memberName}** baru saja mulai live di **${platform}**!\nKlik judul di atas atau link berikut untuk langsung nonton:\n👉 ${url}`,
+          ? `Bot siap memantau 24 jam!\n\n• **SHOWROOM:** [JKT48_Erine](${CONFIG.showroomProfileUrl})\n• **IDN Live:** [jkt48_erine](${CONFIG.idnProfileUrl})`
+          : `**${CONFIG.memberName}** baru saja mulai live di **${platform}**!\nKlik link berikut untuk langsung nonton:\n👉 ${url}`,
         color,
         image: image ? { url: image } : undefined,
         footer: {
-          text: isTest
-            ? "Erine Live Notifier • Test Mode"
-            : `Erine Live Notifier • ${platform}`,
+          text: isTest ? "Erine Live Notifier • Test Mode" : `Erine Live Notifier • ${platform}`,
         },
         timestamp: startedAt || new Date().toISOString(),
       },
@@ -219,11 +219,116 @@ async function sendDiscordWebhook({ platform, color, title, url, image, startedA
     const errText = await res.text();
     throw new Error(`Discord Webhook error ${res.status}: ${errText}`);
   }
+  return true;
+}
+
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+async function sendGmail({ platform, title, url, image, isTest = false }) {
+  if (!GMAIL_USER || !GMAIL_APP_PASSWORD) return false;
+
+  const transporter = nodemailer.createTransport({
+    service: "gmail",
+    auth: {
+      user: GMAIL_USER,
+      pass: GMAIL_APP_PASSWORD,
+    },
+  });
+
+  const subject = isTest
+    ? "✅ TEST NOTIF ERINE JKT48 BERHASIL!"
+    : `🔴 WAKEUP!! ERINE JKT48 LIVE DI ${platform}!!`;
+
+  const text = isTest
+    ? `Test notifikasi Erine JKT48 (IDN Live & SHOWROOM) berhasil masuk ke Gmail kamu!\n\nSHOWROOM: ${CONFIG.showroomProfileUrl}\nIDN Live: ${CONFIG.idnProfileUrl}`
+    : `ERINE JKT48 LAGI LIVE DI ${platform}!\n\nJudul: ${title}\nLangsung tonton sekarang: ${url}`;
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 520px; margin: 0 auto; background: #fff5f8; border: 1px solid #ffd1df; border-radius: 16px; overflow: hidden;">
+      <div style="background: #ff2d55; color: #ffffff; padding: 18px 20px; text-align: center;">
+        <div style="font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.9;">
+          ${isTest ? "TEST NOTIFIKASI" : `LIVE SEKARANG • ${escapeHtml(platform)}`}
+        </div>
+        <h2 style="margin: 6px 0 0; font-size: 20px;">
+          ${isTest ? "✅ Notif Erine JKT48 Sudah Aktif!" : "🚨 ERINE JKT48 LAGI LIVE!!"}
+        </h2>
+      </div>
+      <div style="padding: 20px; text-align: center; color: #222222;">
+        ${
+          image
+            ? `<img src="${escapeHtml(image)}" alt="Erine JKT48" style="width: 100%; max-width: 340px; border-radius: 12px; margin-bottom: 14px;" />`
+            : ""
+        }
+        <p style="font-size: 16px; font-weight: 600; margin: 0 0 10px;">
+          ${escapeHtml(isTest ? "Pemantau IDN Live & SHOWROOM 24 Jam" : title)}
+        </p>
+        ${
+          isTest
+            ? `<p style="font-size: 14px; color: #555; margin: 0 0 18px;">Kalau email ini bunyi di HP kamu, artinya notif Gmail sudah siap 100%! Begitu Erine mulai live di IDN Live atau SHOWROOM, email seperti ini akan langsung masuk otomatis.</p>`
+            : `<p style="font-size: 14px; color: #555; margin: 0 0 18px;">Erine baru saja mulai siaran langsung di <strong>${escapeHtml(platform)}</strong>. Langsung klik tombol di bawah buat nonton!</p>`
+        }
+        <a href="${escapeHtml(url)}" style="display: inline-block; background: #ff2d55; color: #ffffff; text-decoration: none; font-weight: 700; padding: 12px 24px; border-radius: 999px; font-size: 15px;">
+          ${isTest ? "Buka SHOWROOM Erine" : `Tonton di ${escapeHtml(platform)} →`}
+        </a>
+        ${
+          isTest
+            ? `<div style="margin-top: 12px;"><a href="${CONFIG.idnProfileUrl}" style="color: #ff2d55; font-size: 14px; text-decoration: none;">Atau buka IDN Live Erine →</a></div>`
+            : ""
+        }
+      </div>
+    </div>
+  `;
+
+  await transporter.sendMail({
+    from: `"Erine JKT48 Live Notif" <${GMAIL_USER}>`,
+    to: GMAIL_TO,
+    subject,
+    text,
+    html,
+  });
+
+  return true;
+}
+
+async function notifyAll(payload) {
+  const results = await Promise.allSettled([
+    sendGmail(payload),
+    sendDiscordWebhook(payload),
+  ]);
+
+  let sentCount = 0;
+  const errors = [];
+
+  for (const [idx, r] of results.entries()) {
+    const channel = idx === 0 ? "Gmail" : "Discord";
+    if (r.status === "fulfilled" && r.value) {
+      console.log(`Notification sent via ${channel}!`);
+      sentCount++;
+    } else if (r.status === "rejected") {
+      console.error(`${channel} notification failed:`, r.reason?.message || r.reason);
+      errors.push(`${channel}: ${r.reason?.message || r.reason}`);
+    }
+  }
+
+  if (sentCount === 0) {
+    if (errors.length > 0) {
+      throw new Error(`All notification channels failed: ${errors.join("; ")}`);
+    }
+    throw new Error(
+      "No notification channel configured! Set GMAIL_USER + GMAIL_APP_PASSWORD and/or DISCORD_WEBHOOK_URL."
+    );
+  }
 }
 
 async function main() {
   if (IS_TEST) {
-    await sendDiscordWebhook({
+    await notifyAll({
       platform: "IDN Live & SHOWROOM",
       color: 0xff5c8a,
       title: "Test Notifikasi Erine JKT48",
@@ -231,7 +336,6 @@ async function main() {
       image: CONFIG.fallbackAvatar,
       isTest: true,
     });
-    console.log("Test Discord notification sent successfully!");
     return;
   }
 
@@ -251,7 +355,7 @@ async function main() {
   let stateChanged = false;
 
   if (showroom.isLive && showroom.id !== state.lastShowroomLiveId) {
-    await sendDiscordWebhook({
+    await notifyAll({
       platform: "SHOWROOM",
       color: 0xff2d55,
       title: `🔴 [SHOWROOM] ${showroom.title}`,
@@ -261,11 +365,10 @@ async function main() {
     });
     state.lastShowroomLiveId = showroom.id;
     stateChanged = true;
-    console.log("Sent SHOWROOM live notification!");
   }
 
   if (idn.isLive && idn.id !== state.lastIdnSlug) {
-    await sendDiscordWebhook({
+    await notifyAll({
       platform: "IDN LIVE",
       color: 0xe60012,
       title: `🔴 [IDN Live] ${idn.title}`,
@@ -275,7 +378,6 @@ async function main() {
     });
     state.lastIdnSlug = idn.id;
     stateChanged = true;
-    console.log("Sent IDN Live notification!");
   }
 
   if (stateChanged) {
