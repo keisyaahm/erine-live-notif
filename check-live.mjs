@@ -38,6 +38,7 @@ const CONFIG = {
 };
 
 const WEBHOOK_URL = process.env.DISCORD_WEBHOOK_URL?.trim() || "";
+const DISCORD_PING_COUNT = Math.max(1, Math.min(10, Number(process.env.DISCORD_PING_COUNT) || 5));
 const GMAIL_USER = process.env.GMAIL_USER?.trim() || "";
 const GMAIL_APP_PASSWORD = (process.env.GMAIL_APP_PASSWORD || "").replace(/\s+/g, "");
 const GMAIL_TO = process.env.GMAIL_TO?.trim() || GMAIL_USER;
@@ -199,14 +200,30 @@ async function checkIdnLive(fallbackList) {
   return { isLive: false, source: "crstlnz-fallback" };
 }
 
+async function postWebhook(payload) {
+  const res = await fetch(WEBHOOK_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(12000),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Discord Webhook error ${res.status}: ${errText}`);
+  }
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 async function sendDiscordWebhook({ platform, color, title, url, image, startedAt, isTest = false }) {
   if (!WEBHOOK_URL) return false;
 
   const content = isTest
-    ? `@everyone ✅ **TEST NOTIF ERINE JKT48 BERHASIL!**\nBot pemantau **IDN Live & SHOWROOM** Erine JKT48 sudah terhubung!`
-    : `@everyone 🚨 **WAKEUP!! ERINE JKT48 LAGI LIVE DI ${platform}!!** 🚨\nLangsung tonton sekarang: ${url}`;
+    ? `@everyone 🚨 **TEST ALARM ERINE JKT48 (1/${DISCORD_PING_COUNT})!!** 🚨\nBot pemantau **IDN Live & SHOWROOM** Erine JKT48 sudah terhubung!`
+    : `@everyone 🚨 **WAKEUP!! ERINE JKT48 LAGI LIVE DI ${platform}!! (1/${DISCORD_PING_COUNT})** 🚨\nLangsung tonton sekarang: ${url}`;
 
-  const payload = {
+  const firstPayload = {
     username: "Erine JKT48 Live Notif",
     avatar_url: CONFIG.fallbackAvatar,
     content,
@@ -215,7 +232,7 @@ async function sendDiscordWebhook({ platform, color, title, url, image, startedA
         title: isTest ? "Notifikasi Erine JKT48 Aktif (IDN Live + SHOWROOM)" : title,
         url,
         description: isTest
-          ? `Bot siap memantau 24 jam!\n\n• **SHOWROOM:** [JKT48_Erine](${CONFIG.showroomProfileUrl})\n• **IDN Live:** [jkt48_erine](${CONFIG.idnProfileUrl})`
+          ? `Bot siap memantau 24 jam & ping ${DISCORD_PING_COUNT}x biar nggak kelewat!\n\n• **SHOWROOM:** [JKT48_Erine](${CONFIG.showroomProfileUrl})\n• **IDN Live:** [jkt48_erine](${CONFIG.idnProfileUrl})`
           : `**${CONFIG.memberName}** baru saja mulai live di **${platform}**!\nKlik link berikut untuk langsung nonton:\n👉 ${url}`,
         color,
         image: image ? { url: image } : undefined,
@@ -228,17 +245,23 @@ async function sendDiscordWebhook({ platform, color, title, url, image, startedA
     allowed_mentions: { parse: ["everyone"] },
   };
 
-  const res = await fetch(WEBHOOK_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(12000),
-  });
+  await postWebhook(firstPayload);
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Discord Webhook error ${res.status}: ${errText}`);
+  // Kirim ping lanjutan jeda 1.2 detik biar HP getar/bunyi berkali-kali kayak alarm (aman dari rate-limit)
+  for (let i = 2; i <= DISCORD_PING_COUNT; i++) {
+    await sleep(1200);
+    const followUpContent = isTest
+      ? `@everyone 🚨 **WAKEUP!! TEST NOTIF ERINE JKT48 (${i}/${DISCORD_PING_COUNT})!!** 🚨`
+      : `@everyone 🚨 **WAKEUP!! ERINE JKT48 LIVE DI ${platform}!! (${i}/${DISCORD_PING_COUNT})** 🚨\nSikat nonton sekarang: ${url}`;
+
+    await postWebhook({
+      username: "Erine JKT48 Live Notif",
+      avatar_url: CONFIG.fallbackAvatar,
+      content: followUpContent,
+      allowed_mentions: { parse: ["everyone"] },
+    });
   }
+
   return true;
 }
 
